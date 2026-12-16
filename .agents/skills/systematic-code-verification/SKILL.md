@@ -44,7 +44,7 @@ Code must build cleanly with **zero warnings and zero errors**:
 
 | Language / Stack | Mandatory Static Check Commands |
 | :--- | :--- |
-| **Rust** | `cargo check --all-targets`<br>`cargo clippy --all-targets -- -D warnings`<br>`cargo fmt --check` |
+| **Rust** | `rbuild --check` / `rbuild --clippy` (or CI)<br>Local fallback: `cargo check --all-targets`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check` |
 | **Python** | `uv run ruff check`<br>`uv run mypy .`<br>`uv run ruff format --check` |
 | **TypeScript / JS** | `npx tsc --noEmit`<br>`npm run lint` or `npx eslint .` |
 | **Go** | `go vet ./...`<br>`golangci-lint run` |
@@ -53,7 +53,7 @@ Code must build cleanly with **zero warnings and zero errors**:
 
 ### Phase 2: Automated Test Execution
 Run automated test suites to ensure zero regressions and positive validation:
-- **Rust**: `cargo test --all-targets`
+- **Rust**: Prefer `rbuild --test` or GitHub Actions CI (`cargo test --all-targets`) to minimize local CPU usage; run local `cargo test --all-targets` only if remote/CI is unavailable. Ensure `.github/workflows/` runs `fmt`, `clippy`, and `test` on Rust repos.
 - **Python**: `uv run pytest -v`
 - **TypeScript / JS**: `npm test` or `pnpm test` or `bun test`
 - **Go**: `go test -v ./...`

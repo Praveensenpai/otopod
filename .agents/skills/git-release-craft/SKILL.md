@@ -28,8 +28,8 @@ Automates production releases with aesthetic, well-formatted release notes, mand
 
 Before publishing a release for any repository that produces a standalone binary (e.g. Rust CLI or application, Go, C/C++):
 
-1. **Verify Workflow Existence**:
-   Check if `.github/workflows/release.yml` exists. If missing, create it before tagging. Releases are strictly targeted to **Linux `x86_64` (`x86_64-unknown-linux-gnu`)** on `ubuntu-latest`.
+1. **Verify Workflow Existence & CI Checks**:
+   Check `.github/workflows/` (e.g. `release.yml`, `ci.yml`). If missing, create `.github/workflows/release.yml` before tagging. If a Rust workflow exists without formatting, lint, or test steps, add `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --all-targets` (with `components: clippy, rustfmt` on `dtolnay/rust-toolchain@stable`) so GitHub Actions runs full verification in the cloud. Releases are strictly targeted to **Linux `x86_64` (`x86_64-unknown-linux-gnu`)** on `ubuntu-latest`.
 
 2. **Standard Linux x86_64 Release Workflow Template (Rust Example)**:
    Place at `.github/workflows/release.yml`:
@@ -58,12 +58,21 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-gnu
+          components: clippy, rustfmt
 
       - name: Setup Rust Cache
         uses: Swatinem/rust-cache@v2
         with:
           key: x86_64-unknown-linux-gnu
           cache-all-crates: "true"
+
+      - name: Format & Clippy Check
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+
+      - name: Run Test Suite
+        run: cargo test --all-targets
 
       - name: Build release binary
         run: cargo build --release --target x86_64-unknown-linux-gnu
@@ -86,13 +95,14 @@ jobs:
 
 ---
 
-## 3. Pre-Release Quality Checklist
+## 3. Pre-Release Quality Checklist (Low-Local-CPU First)
 
 Before tagging or creating a release:
 
-1. **Verify Local Quality**:
-   - Rust: `cargo test --all-targets && cargo clippy --all-targets -- -D warnings && cargo fmt --check`
-   - Python: `uv run pytest && uv run ruff check && uv run ruff format --check && uv run mypy .`
+1. **Offload Heavy Rust Checks & Builds**:
+   - **Rust (Preferred — Zero/Low Local CPU)**: Ensure `.github/workflows/` runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --all-targets`. Use `rbuild --clippy` / `rbuild --test` (or GitHub Actions CI) instead of heavy local `cargo test` / `cargo build --release` runs. Only run lightweight local `cargo fmt --check` or targeted checks when remote runners are unavailable.
+   - **System Binary Updates**: When updating the binary on the local machine after a release, download the pre-built binary from GitHub Releases (e.g. `gh release download` or `install.sh`) instead of compiling `--release` locally.
+   - **Python**: `uv run pytest && uv run ruff check && uv run ruff format --check && uv run mypy .`
 2. **Bump Semantic Version**:
    - Update `Cargo.toml`, `pyproject.toml`, or `package.json` to target version `vX.Y.Z`.
 3. **Commit Manifest Changes**:

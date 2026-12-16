@@ -1,8 +1,10 @@
 use console::style;
 use indicatif::{ProgressBar, ProgressStyle};
 use inquire::ui::{Attributes, Color, RenderConfig, StyleSheet, Styled};
+use std::borrow::Cow;
 use std::time::Duration;
 
+/// Prints the terminal application banner.
 pub fn print_banner() {
     println!();
     println!(
@@ -22,6 +24,7 @@ pub fn print_banner() {
     println!();
 }
 
+/// Builds the custom Inquire prompt styling.
 pub fn custom_render_config() -> RenderConfig<'static> {
     RenderConfig {
         prompt_prefix: Styled::new("✦ ")
@@ -41,27 +44,13 @@ pub fn custom_render_config() -> RenderConfig<'static> {
     }
 }
 
-pub fn create_spinner(msg: &'static str) -> ProgressBar {
+/// Creates a ticking spinner with the given status message.
+pub fn create_spinner(msg: impl Into<Cow<'static, str>>) -> ProgressBar {
     let pb = ProgressBar::new_spinner();
-    pb.set_style(
-        ProgressStyle::default_spinner()
-            .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
-            .template("{spinner:.magenta} {msg:.cyan}")
-            .expect("Valid template"),
-    );
-    pb.set_message(msg);
-    pb.enable_steady_tick(Duration::from_millis(80));
-    pb
-}
-
-pub fn create_spinner_owned(msg: String) -> ProgressBar {
-    let pb = ProgressBar::new_spinner();
-    pb.set_style(
-        ProgressStyle::default_spinner()
-            .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
-            .template("{spinner:.magenta} {msg:.cyan}")
-            .expect("Valid template"),
-    );
+    let style = ProgressStyle::with_template("{spinner:.magenta} {msg:.cyan}")
+        .unwrap_or_else(|_| ProgressStyle::default_spinner())
+        .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏");
+    pb.set_style(style);
     pb.set_message(msg);
     pb.enable_steady_tick(Duration::from_millis(80));
     pb

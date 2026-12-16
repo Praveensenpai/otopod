@@ -23,7 +23,7 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Returns the path to the config file: ~/.config/otopod/config.toml
+    /// Returns the path to the config file: `~/.config/otopod/config.toml`.
     pub fn config_path() -> PathBuf {
         dirs::config_dir()
             .unwrap_or_else(|| PathBuf::from("~/.config"))
@@ -31,10 +31,9 @@ impl Config {
             .join(CONFIG_FILE)
     }
 
-    /// Load config from disk. Creates a default config if it doesn't exist.
+    /// Loads config from disk, creating a default config if none exists.
     pub fn load() -> Result<Self> {
         let path = Self::config_path();
-
         if !path.exists() {
             let config = Config::default();
             config.save()?;
@@ -43,14 +42,11 @@ impl Config {
 
         let content = std::fs::read_to_string(&path)
             .with_context(|| format!("Failed to read config: {}", path.display()))?;
-
-        let config: Config = toml::from_str(&content)
-            .with_context(|| format!("Failed to parse config: {}", path.display()))?;
-
-        Ok(config)
+        toml::from_str(&content)
+            .with_context(|| format!("Failed to parse config: {}", path.display()))
     }
 
-    /// Save config to disk.
+    /// Saves config to disk.
     pub fn save(&self) -> Result<()> {
         let path = Self::config_path();
         if let Some(parent) = path.parent() {
@@ -64,18 +60,15 @@ impl Config {
         );
 
         std::fs::write(&path, content)
-            .with_context(|| format!("Failed to write config: {}", path.display()))?;
-
-        Ok(())
+            .with_context(|| format!("Failed to write config: {}", path.display()))
     }
 
-    /// Resolve the output directory, expanding ~ to the home directory.
+    /// Resolves the output directory, expanding `~` to the home directory.
     pub fn resolved_output_dir(&self) -> PathBuf {
         if self.output_dir.starts_with('~') {
             let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("~"));
-            home.join(self.output_dir.trim_start_matches("~/"))
-        } else {
-            PathBuf::from(&self.output_dir)
+            return home.join(self.output_dir.trim_start_matches("~/"));
         }
+        PathBuf::from(&self.output_dir)
     }
 }

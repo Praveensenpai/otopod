@@ -24,34 +24,49 @@ jobs:
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+          components: clippy, rustfmt
 
       - name: Setup Rust Cache
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: "otopod-release"
-          save-if: true
+          key: x86_64-unknown-linux-gnu
+          cache-all-crates: "true"
 
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libssl-dev ffmpeg
 
+      - name: Format & Clippy Check
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+
+      - name: Run Test Suite
+        run: cargo test --all-targets
+
       - name: Build Release Binary
-        run: cargo build --release
+        run: cargo build --release --target x86_64-unknown-linux-gnu
 
       - name: Package Release Asset
         if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
         run: |
           mkdir -p dist
-          cp target/release/otopod dist/
-          tar -czvf otopod-linux-x86_64.tar.gz -C dist otopod
+          cp target/x86_64-unknown-linux-gnu/release/otopod dist/otopod
+          tar -czvf dist/otopod-linux-x86_64.tar.gz -C dist otopod
+          cd dist
+          sha256sum otopod-linux-x86_64.tar.gz > otopod-linux-x86_64.tar.gz.sha256
 
       - name: Upload Release Artifact to GitHub Releases
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: "otopod ${{ github.ref_name }}"
-          generate_release_notes: true
-          files: otopod-linux-x86_64.tar.gz
+          files: |
+            dist/otopod-linux-x86_64.tar.gz
+            dist/otopod-linux-x86_64.tar.gz.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

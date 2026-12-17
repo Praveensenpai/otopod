@@ -1,17 +1,18 @@
-use crate::domain::subtitle::{format_duration, merge_intervals};
+use crate::domain::subtitle::format_duration;
+use crate::infra::condenser::{condense_video_with_phase, CondenseOutcome};
 use crate::infra::{config::Config, ffmpeg, scanner};
-use crate::ui;
+use crate::{tui, ui};
 use anyhow::Result;
 use inquire::{Select, Text};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
-
-const DIALOGUE_PADDING_SECS: f64 = 0.3;
 
 #[derive(Debug, PartialEq)]
 pub enum CliAction {
     ShowHelp,
     ShowVersion,
-    Run(Option<String>),
+    RunTui,
+    RunCli(Option<String>),
 }
 
 /// Parses raw CLI arguments into a structured action.
@@ -19,26 +20,46 @@ pub fn parse_args(args: &[String]) -> CliAction {
     match args {
         [flag] if matches!(flag.as_str(), "-h" | "--help") => CliAction::ShowHelp,
         [flag] if matches!(flag.as_str(), "-v" | "-V" | "--version") => CliAction::ShowVersion,
-        [path, ..] => CliAction::Run(Some(path.clone())),
-        [] => CliAction::Run(None),
+        [flag] if flag == "--cli" => CliAction::RunCli(None),
+        [flag, path, ..] if flag == "--cli" => CliAction::RunCli(Some(path.clone())),
+        [path, ..] => CliAction::RunCli(Some(path.clone())),
+        [] => CliAction::RunTui,
     }
 }
 
 /// Executes the CLI application entrypoint.
 pub fn run() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let video_arg = match parse_args(&args) {
+    match parse_args(&args) {
         CliAction::ShowHelp => {
             print_help();
-            return Ok(());
+            Ok(())
         }
         CliAction::ShowVersion => {
             println!("otopod {}", env!("CARGO_PKG_VERSION"));
-            return Ok(());
+            Ok(())
         }
-        CliAction::Run(arg) => arg,
-    };
+        CliAction::RunTui => run_tui_mode(),
+        CliAction::RunCli(arg) => run_cli_mode(arg.as_deref()),
+    }
+}
 
+fn run_tui_mode() -> Result<()> {
+    let cfg = Config::load()?;
+    let output_dir = cfg.resolved_output_dir();
+    if !std::io::stdout().is_terminal() {
+        return run_cli_mode(None);
+    }
+
+    let catalog = scanner::discover_video_catalog();
+    if catalog.files.is_empty() {
+        return run_cli_mode(None);
+    }
+
+    tui::run_tui(catalog, output_dir)
+}
+
+fn run_cli_mode(video_arg: Option<&str>) -> Result<()> {
     inquire::set_global_render_config(ui::custom_render_config());
     ui::print_banner();
 
@@ -49,7 +70,7 @@ pub fn run() -> Result<()> {
     ));
 
     ui::print_step(1, 3, "Select Raw Anime Video File");
-    let video_path = scanner::select_video_file(video_arg.as_deref())?;
+    let video_path = scanner::select_video_file(video_arg)?;
     ui::print_success(&format!("Selected: {}", display_name(&video_path, "video")));
 
     ui::print_step(2, 3, "Locate Synced Subtitle File");
@@ -58,12 +79,23 @@ pub fn run() -> Result<()> {
     };
 
     ui::print_step(3, 3, "Condensing Audio (Single-Pass)");
-    condense_and_report(&video_path, &sub_path, &cfg)
+    let spinner = ui::create_spinner("Condensing dialogue segments...");
+    let outcome = condense_video_with_phase(
+        &video_path,
+        Some(&sub_path),
+        &cfg.resolved_output_dir(),
+        |phase| spinner.set_message(phase.to_string()),
+    );
+    spinner.finish_and_clear();
+
+    let outcome = outcome?;
+    report_completion(&outcome);
+    Ok(())
 }
 
 fn print_help() {
     println!(
-        "otopod {}\n\nUsage: otopod [OPTION | VIDEO_FILE]\n\nOptions:\n  -h, --help       Show this help message\n  -v, -V, --version  Show version",
+        "otopod {}\n\nUsage: otopod [OPTION | VIDEO_FILE]\n\nOptions:\n  --cli              Run legacy line-prompt mode instead of TUI\n  -h, --help         Show this help message\n  -v, -V, --version  Show version",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -117,53 +149,24 @@ fn prompt_missing_subtitle(video_path: &Path) -> Result<Option<PathBuf>> {
     Ok(Some(PathBuf::from(custom)))
 }
 
-fn condense_and_report(video_path: &Path, sub_path: &Path, cfg: &Config) -> Result<()> {
-    let parse_spinner = ui::create_spinner("Parsing subtitle timestamps...");
-    let raw_intervals = ffmpeg::parse_subtitle(sub_path)?;
-    parse_spinner.finish_and_clear();
-    ui::print_success(&format!("Parsed {} subtitle lines", raw_intervals.len()));
-
-    if raw_intervals.is_empty() {
-        ui::print_error("No valid subtitle intervals found. Aborting.");
-        return Ok(());
-    }
-
-    let merged = merge_intervals(&raw_intervals, DIALOGUE_PADDING_SECS);
-    ui::print_info(&format!("Merged into {} audio segments", merged.len()));
-
-    let stem = video_path
-        .file_stem()
-        .map(|s| s.to_string_lossy())
-        .unwrap_or_else(|| "audio".into());
-    let output_path = cfg.resolved_output_dir().join(format!("{}.opus", stem));
-
-    let msg = format!(
-        "Condensing {} segments → {} ...",
-        merged.len(),
-        display_name(&output_path, "audio.opus")
-    );
-    let condense_spinner = ui::create_spinner(msg);
-    let total_secs = ffmpeg::condense_audio(video_path, &merged, &output_path)?;
-    condense_spinner.finish_and_clear();
-
-    report_completion(video_path, &output_path, total_secs);
-    Ok(())
-}
-
-fn report_completion(video_path: &Path, output_path: &Path, total_secs: f64) {
+fn report_completion(outcome: &CondenseOutcome) {
+    ui::print_success(&format!(
+        "Parsed {} lines → merged into {} audio segments ({})",
+        outcome.line_count, outcome.segment_count, outcome.subtitle_source
+    ));
     ui::print_success(&format!(
         "Done! Condensed audio: {}  ({})",
-        format_duration(total_secs),
-        output_path.display()
+        format_duration(outcome.condensed_secs),
+        outcome.output_path.display()
     ));
 
-    if let Some(full_dur) = ffmpeg::get_audio_duration(video_path) {
+    if let Some(full_dur) = outcome.total_secs {
         if full_dur > 0.0 {
-            let pct = (total_secs / full_dur) * 100.0;
+            let pct = (outcome.condensed_secs / full_dur) * 100.0;
             ui::print_info(&format!(
                 "Retained {:.1}% of full episode audio ({} dialogue / {} total)",
                 pct,
-                format_duration(total_secs),
+                format_duration(outcome.condensed_secs),
                 format_duration(full_dur),
             ));
         }
@@ -184,10 +187,11 @@ mod tests {
         assert_eq!(parse_args(&["--help".into()]), CliAction::ShowHelp);
         assert_eq!(parse_args(&["-v".into()]), CliAction::ShowVersion);
         assert_eq!(parse_args(&["--version".into()]), CliAction::ShowVersion);
+        assert_eq!(parse_args(&["--cli".into()]), CliAction::RunCli(None));
         assert_eq!(
             parse_args(&["ep01.mkv".into()]),
-            CliAction::Run(Some("ep01.mkv".into()))
+            CliAction::RunCli(Some("ep01.mkv".into()))
         );
-        assert_eq!(parse_args(&[]), CliAction::Run(None));
+        assert_eq!(parse_args(&[]), CliAction::RunTui);
     }
 }

@@ -140,40 +140,62 @@ pub fn sort_video_files(files: &mut [PathBuf], cwd: &Path, cwd_is_home: bool) {
     }
 }
 
-/// Resolves a user-supplied video path or opens an interactive file selector.
-pub fn select_video_file(explicit_arg: Option<&str>) -> Result<PathBuf> {
-    if let Some(arg) = explicit_arg {
-        return resolve_cli_video_arg(arg);
-    }
+/// Discovered video files alongside formatted relative display strings.
+pub struct VideoDiscovery {
+    pub files: Vec<PathBuf>,
+    pub displays: Vec<String>,
+    pub cwd_is_home: bool,
+}
 
+/// Discovers video files in `~/Videos` and CWD with formatted relative display labels.
+pub fn discover_video_catalog() -> VideoDiscovery {
     let videos_dir = dirs::video_dir().unwrap_or_else(|| PathBuf::from("./"));
     let home_dir = dirs::home_dir();
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let files = discover_video_files(&videos_dir, &cwd, home_dir.as_deref());
-
-    if files.is_empty() {
-        let custom = Text::new("No video files found. Enter video file path:").prompt()?;
-        return Ok(PathBuf::from(custom));
-    }
 
     let cwd_is_home = home_dir
         .and_then(|h| h.canonicalize().ok())
         .zip(cwd.canonicalize().ok())
         .is_some_and(|(h, c)| h == c);
 
-    let displays: Vec<String> = files
+    let displays = files
         .iter()
         .map(|p| format_video_display(p, &videos_dir, &cwd, cwd_is_home))
         .collect();
-    let prompt_msg = if cwd_is_home {
+
+    VideoDiscovery {
+        files,
+        displays,
+        cwd_is_home,
+    }
+}
+
+/// Resolves a user-supplied video path or opens an interactive file selector.
+pub fn select_video_file(explicit_arg: Option<&str>) -> Result<PathBuf> {
+    if let Some(arg) = explicit_arg {
+        return resolve_cli_video_arg(arg);
+    }
+
+    let catalog = discover_video_catalog();
+    if catalog.files.is_empty() {
+        let custom = Text::new("No video files found. Enter video file path:").prompt()?;
+        return Ok(PathBuf::from(custom));
+    }
+
+    let prompt_msg = if catalog.cwd_is_home {
         "Select video file from ~/Videos:"
     } else {
         "Select anime video file:"
     };
 
-    let choice = Select::new(prompt_msg, displays.clone()).prompt()?;
-    let idx = displays.iter().position(|d| d == &choice).unwrap_or(0);
-    Ok(files[idx].clone())
+    let choice = Select::new(prompt_msg, catalog.displays.clone()).prompt()?;
+    let idx = catalog
+        .displays
+        .iter()
+        .position(|d| d == &choice)
+        .unwrap_or(0);
+    Ok(catalog.files[idx].clone())
 }
 
 fn resolve_cli_video_arg(arg: &str) -> Result<PathBuf> {

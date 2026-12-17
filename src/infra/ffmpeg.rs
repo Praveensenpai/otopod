@@ -26,7 +26,9 @@ pub fn condense_audio(
     }
 
     let output = Command::new("ffmpeg")
+        .stdin(Stdio::null())
         .args([
+            "-nostdin",
             "-y",
             "-i",
             &video_path.to_string_lossy(),
@@ -59,24 +61,40 @@ pub fn condense_audio(
 
 /// Finds an external subtitle file alongside a video file.
 pub fn find_subtitle(video_path: &Path) -> Option<PathBuf> {
-    let parent = video_path.parent()?;
-    let stem = video_path.file_stem()?.to_string_lossy();
-    let candidates = [
-        format!("{}.ja.srt", stem),
-        format!("{}.ja.ass", stem),
-        format!("{}.srt", stem),
-        format!("{}.ass", stem),
-    ];
+    crate::infra::subtitles::find_external_subtitle(video_path)
+}
 
-    candidates
-        .iter()
-        .map(|name| parent.join(name))
-        .find(|path| path.exists())
+/// Probes embedded text subtitle tracks in a video container using `ffprobe`.
+pub fn probe_embedded_subtitle(video_path: &Path) -> Option<String> {
+    let output = Command::new("ffprobe")
+        .stdin(Stdio::null())
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "s",
+            "-show_entries",
+            "stream=codec_name:stream_tags=language",
+            "-of",
+            "csv=p=0",
+            &video_path.to_string_lossy(),
+        ])
+        .output()
+        .ok()?;
+
+    if !output.status.success() {
+        return None;
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    crate::infra::subtitles::parse_embedded_probe_output(&stdout)
 }
 
 fn try_extract_track(video_path: &Path, map: &str, tmp_sub: &Path) -> bool {
     let Ok(status) = Command::new("ffmpeg")
+        .stdin(Stdio::null())
         .args([
+            "-nostdin",
             "-y",
             "-i",
             &video_path.to_string_lossy(),
@@ -115,6 +133,7 @@ pub fn extract_embedded_subtitle(video_path: &Path) -> Option<PathBuf> {
 /// Queries the audio stream duration of a video file using ffprobe.
 pub fn get_audio_duration(video_path: &Path) -> Option<f64> {
     let output = Command::new("ffprobe")
+        .stdin(Stdio::null())
         .args([
             "-v",
             "error",

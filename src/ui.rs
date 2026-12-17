@@ -78,7 +78,3 @@ pub fn print_info(msg: &str) {
 pub fn print_warning(msg: &str) {
     println!(" {} {}", style("⚠").yellow().bold(), style(msg));
 }
-
-pub fn print_error(msg: &str) {
-    println!(" {} {}", style("✖").red().bold(), style(msg).red());
-}

@@ -15,9 +15,9 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 
 ## 3. Module & Interface Skeleton
 
-### `src/cli/runner.rs` (Role: cli, Lines: 193)
+### `src/cli/runner.rs` (Role: cli, Lines: 197)
 - **Responsibility**: Core cli logic in src/cli/runner.rs
-- **Imports**: use crate :: domain :: subtitle :: { format_duration , merge_intervals } , use crate :: infra :: { config :: Config , ffmpeg , scanner } , use crate :: ui , use anyhow :: Result , use inquire :: { Select , Text } , use std :: path :: { Path , PathBuf } 
+- **Imports**: use crate :: domain :: subtitle :: format_duration , use crate :: infra :: condenser :: { condense_video_with_phase , CondenseOutcome } , use crate :: infra :: { config :: Config , ffmpeg , scanner } , use crate :: { tui , ui } , use anyhow :: Result , use inquire :: { Select , Text } , use std :: io :: IsTerminal , use std :: path :: { Path , PathBuf } 
 - **Types & Enums**:
   ```rust
   pub enum CliAction
@@ -59,6 +59,18 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 ### `src/domain.rs` (Role: domain, Lines: 2)
 - **Responsibility**: Core domain logic in src/domain.rs
 
+### `src/infra/condenser.rs` (Role: infra, Lines: 98)
+- **Responsibility**: Core infra logic in src/infra/condenser.rs
+- **Imports**: use crate :: domain :: subtitle :: merge_intervals , use crate :: infra :: ffmpeg , use anyhow :: { Context , Result } , use std :: path :: { Path , PathBuf } 
+- **Types & Enums**:
+  ```rust
+  pub struct CondenseOutcome
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn condense_video_with_phase < F > (video_path : & Path , explicit_sub : Option < & Path > , output_dir : & Path , mut on_phase : F ,) -> Result < CondenseOutcome > where F : FnMut (& str) ,
+  ```
+
 ### `src/infra/config.rs` (Role: infra, Lines: 74)
 - **Responsibility**: Core infra logic in src/infra/config.rs
 - **Imports**: use anyhow :: { Context , Result } , use serde :: { Deserialize , Serialize } , use std :: path :: PathBuf 
@@ -74,7 +86,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn resolved_output_dir (& self) -> PathBuf
   ```
 
-### `src/infra/ffmpeg.rs` (Role: infra, Lines: 133)
+### `src/infra/ffmpeg.rs` (Role: infra, Lines: 152)
 - **Responsibility**: Core infra logic in src/infra/ffmpeg.rs
 - **Imports**: use crate :: domain :: subtitle :: { build_select_filter , parse_subtitle_str , SubtitleInterval } , use anyhow :: { Context , Result } , use std :: path :: { Path , PathBuf } , use std :: process :: { Command , Stdio } 
 - **Public Functions & Signatures**:
@@ -82,13 +94,18 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn parse_subtitle (sub_path : & Path) -> Result < Vec < SubtitleInterval > >
   fn condense_audio (video_path : & Path , intervals : & [SubtitleInterval] , output_path : & Path ,) -> Result < f64 >
   fn find_subtitle (video_path : & Path) -> Option < PathBuf >
+  fn probe_embedded_subtitle (video_path : & Path) -> Option < String >
   fn extract_embedded_subtitle (video_path : & Path) -> Option < PathBuf >
   fn get_audio_duration (video_path : & Path) -> Option < f64 >
   ```
 
-### `src/infra/scanner.rs` (Role: infra, Lines: 253)
+### `src/infra/scanner.rs` (Role: infra, Lines: 275)
 - **Responsibility**: Core infra logic in src/infra/scanner.rs
 - **Imports**: use crate :: domain :: natural :: { is_video_extension , natural_path_cmp } , use anyhow :: Result , use inquire :: { Select , Text } , use std :: cmp :: Ordering , use std :: collections :: HashSet , use std :: path :: { Path , PathBuf } , use walkdir :: WalkDir 
+- **Types & Enums**:
+  ```rust
+  pub struct VideoDiscovery
+  ```
 - **Public Functions & Signatures**:
   ```rust
   fn is_video_file (path : & Path) -> bool
@@ -96,17 +113,112 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn format_video_display (path : & Path , videos_dir : & Path , cwd : & Path , cwd_is_home : bool ,) -> String
   fn discover_video_files (videos_dir : & Path , cwd : & Path , home_dir : Option < & Path > ,) -> Vec < PathBuf >
   fn sort_video_files (files : & mut [PathBuf] , cwd : & Path , cwd_is_home : bool)
+  fn discover_video_catalog () -> VideoDiscovery
   fn select_video_file (explicit_arg : Option < & str >) -> Result < PathBuf >
   ```
 
-### `src/infra.rs` (Role: infra, Lines: 3)
+### `src/infra/subtitles.rs` (Role: infra, Lines: 259)
+- **Responsibility**: Core infra logic in src/infra/subtitles.rs
+- **Imports**: use std :: collections :: { HashMap , HashSet } , use std :: path :: { Path , PathBuf } , use std :: sync :: atomic :: { AtomicBool , Ordering } , use std :: sync :: { mpsc , Arc } 
+- **Types & Enums**:
+  ```rust
+  pub enum SubtitleAvailability
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn is_available (& self) -> bool
+  fn is_checking (& self) -> bool
+  fn badge (& self) -> & 'static str
+  fn is_subtitle_extension (ext : & str) -> bool
+  fn is_text_subtitle_codec (codec : & str) -> bool
+  fn find_external_subtitle (video_path : & Path) -> Option < PathBuf >
+  fn detect_initial_availability (videos : & [PathBuf]) -> Vec < SubtitleAvailability >
+  fn parse_embedded_probe_output (stdout : & str) -> Option < String >
+  fn spawn_subtitle_probe_worker (targets : Vec < (usize , PathBuf) > , cancel : Arc < AtomicBool > ,) -> mpsc :: Receiver < (usize , SubtitleAvailability) >
+  ```
+
+### `src/infra.rs` (Role: infra, Lines: 5)
 - **Responsibility**: Core infra logic in src/infra.rs
 
-### `src/main.rs` (Role: general, Lines: 10)
+### `src/main.rs` (Role: general, Lines: 11)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result 
 
-### `src/ui.rs` (Role: tui, Lines: 84)
+### `src/tui/app.rs` (Role: tui, Lines: 372)
+- **Responsibility**: Core tui logic in src/tui/app.rs
+- **Imports**: use crate :: infra :: condenser :: CondenseOutcome , use crate :: infra :: subtitles :: { detect_initial_availability , SubtitleAvailability } , use crossterm :: event :: { KeyCode , KeyEvent , KeyModifiers } , use ratatui :: widgets :: ListState , use std :: path :: PathBuf 
+- **Types & Enums**:
+  ```rust
+  pub enum AppStep
+  pub struct CondenseTarget
+  pub enum AppAction
+  pub enum CondenseEvent
+  pub struct App
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn new (videos : Vec < PathBuf > , displays : Vec < String > , output_dir : PathBuf) -> Self
+  fn filter_videos (& mut self)
+  fn apply_subtitle_probe (& mut self , index : usize , availability : SubtitleAvailability)
+  fn apply_condense_event (& mut self , event : CondenseEvent)
+  fn selected_count (& self) -> usize
+  fn available_count (& self) -> usize
+  fn handle_key (& mut self , key : KeyEvent) -> Option < AppAction >
+  ```
+
+### `src/tui/dialogs.rs` (Role: tui, Lines: 269)
+- **Responsibility**: Core tui logic in src/tui/dialogs.rs
+- **Imports**: use super :: app :: App , use super :: theme :: { active_block , COLOR_ACCENT , COLOR_ERROR , COLOR_HIGHLIGHT , COLOR_MUTED , COLOR_SUCCESS , COLOR_TEXT , COLOR_WARNING , } , use crate :: domain :: subtitle :: format_duration , use ratatui :: layout :: { Constraint , Direction , Layout , Rect } , use ratatui :: style :: { Modifier , Style } , use ratatui :: text :: { Line , Span } , use ratatui :: widgets :: { Clear , Gauge , Paragraph , Wrap } , use ratatui :: Frame 
+- **Public Functions & Signatures**:
+  ```rust
+  fn render_condensing (frame : & mut Frame < '_ > , area : Rect , app : & App)
+  fn render_completed (frame : & mut Frame < '_ > , area : Rect , app : & App)
+  fn centered_rect (percent_x : u16 , percent_y : u16 , area : Rect) -> Rect
+  ```
+
+### `src/tui/render.rs` (Role: tui, Lines: 180)
+- **Responsibility**: Core tui logic in src/tui/render.rs
+- **Imports**: use super :: app :: { App , AppStep } , use super :: dialogs :: { render_completed , render_condensing } , use super :: theme :: { default_block , COLOR_ACCENT , COLOR_HIGHLIGHT , COLOR_MUTED , COLOR_SUCCESS , COLOR_TEXT , } , use super :: views :: render_select_videos , use ratatui :: layout :: { Constraint , Direction , Layout , Rect } , use ratatui :: style :: { Modifier , Style } , use ratatui :: text :: { Line , Span } , use ratatui :: widgets :: { Block , Borders , Paragraph } , use ratatui :: Frame 
+- **Public Functions & Signatures**:
+  ```rust
+  fn render (frame : & mut Frame < '_ > , app : & mut App)
+  ```
+
+### `src/tui/theme.rs` (Role: tui, Lines: 66)
+- **Responsibility**: Core tui logic in src/tui/theme.rs
+- **Imports**: use ratatui :: style :: { Color , Modifier , Style } , use ratatui :: widgets :: { Block , BorderType , Borders } 
+- **Public Functions & Signatures**:
+  ```rust
+  fn default_block (title : & str) -> Block < 'static >
+  fn active_block (title : & str) -> Block < 'static >
+  fn style_selected () -> Style
+  fn style_normal () -> Style
+  fn style_disabled () -> Style
+  fn style_disabled_selected () -> Style
+  ```
+
+### `src/tui/views.rs` (Role: tui, Lines: 254)
+- **Responsibility**: Core tui logic in src/tui/views.rs
+- **Imports**: use super :: app :: App , use super :: theme :: { active_block , default_block , style_disabled , style_disabled_selected , style_normal , style_selected , COLOR_ACCENT , COLOR_ERROR , COLOR_HIGHLIGHT , COLOR_MUTED , COLOR_SUCCESS , COLOR_WARNING , } , use crate :: infra :: subtitles :: SubtitleAvailability , use ratatui :: layout :: { Constraint , Direction , Layout , Rect } , use ratatui :: style :: { Color , Modifier , Style } , use ratatui :: text :: { Line , Span } , use ratatui :: widgets :: { List , ListItem , Paragraph , Wrap } , use ratatui :: Frame 
+- **Public Functions & Signatures**:
+  ```rust
+  fn render_select_videos (frame : & mut Frame < '_ > , area : Rect , app : & mut App)
+  ```
+
+### `src/tui.rs` (Role: tui, Lines: 162)
+- **Responsibility**: Core tui logic in src/tui.rs
+- **Imports**: use crate :: infra :: condenser :: condense_video_with_phase , use crate :: infra :: scanner :: VideoDiscovery , use crate :: infra :: subtitles :: { spawn_subtitle_probe_worker , SubtitleAvailability } , use anyhow :: Result , use app :: { App , AppAction , CondenseEvent , CondenseTarget } , use crossterm :: event :: { self , Event , KeyEventKind } , use crossterm :: execute , use crossterm :: terminal :: { disable_raw_mode , enable_raw_mode , EnterAlternateScreen , LeaveAlternateScreen , } , use ratatui :: backend :: CrosstermBackend , use ratatui :: Terminal , use std :: io :: stdout , use std :: path :: { Path , PathBuf } , use std :: sync :: atomic :: { AtomicBool , Ordering } , use std :: sync :: { mpsc , Arc } , use std :: time :: Duration 
+- **Types & Enums**:
+  ```rust
+  pub struct TerminalGuard
+  ```
+- **Public Functions & Signatures**:
+  ```rust
+  fn new () -> Result < Self >
+  fn run_tui (catalog : VideoDiscovery , output_dir : PathBuf) -> Result < () >
+  ```
+
+### `src/ui.rs` (Role: tui, Lines: 80)
 - **Responsibility**: Core tui logic in src/ui.rs
 - **Imports**: use console :: style , use indicatif :: { ProgressBar , ProgressStyle } , use inquire :: ui :: { Attributes , Color , RenderConfig , StyleSheet , Styled } , use std :: borrow :: Cow , use std :: time :: Duration 
 - **Public Functions & Signatures**:
@@ -118,7 +230,6 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
   fn print_success (msg : & str)
   fn print_info (msg : & str)
   fn print_warning (msg : & str)
-  fn print_error (msg : & str)
   ```
 
 ## 4. Execution Lifecycle Trace

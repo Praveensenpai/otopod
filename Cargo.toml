@@ -1,6 +1,6 @@
 [package]
 name = "otopod"
-version = "0.1.8"
+version = "0.1.9"
 edition = "2021"
 description = "音Pod — Blazing-fast single-pass anime audio condenser for Japanese passive immersion"
 authors = ["Praveensenpai"]
@@ -14,9 +14,11 @@ path = "src/main.rs"
 [dependencies]
 anyhow = "1"
 console = "0.15"
+crossterm = "0.28"
 dirs = "5"
 indicatif = "0.17"
 inquire = "0.7"
+ratatui = "0.29"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"

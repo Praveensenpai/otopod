@@ -2,13 +2,13 @@
 name: git-release-craft
 description: >-
   Automates the complete Git release lifecycle: atomic conventional commits, semantic version
-  bumps, mandatory Linux x86_64 GitHub Actions workflows for binary apps, rich aesthetic release
+  bumps, mandatory Linux x86_64 GitHub Actions workflows for binary apps, minimal user-friendly release
   descriptions, tag creation, and autonomous closed-loop workflow verification and self-healing.
 ---
 
 # `git-release-craft` Skill: Release Lifecycle & Workflow Verification
 
-Automates production releases with aesthetic, well-formatted release notes, mandatory multi-arch GitHub Actions workflows for binary applications, and autonomous verification and self-healing of CI/CD pipelines.
+Automates production releases with minimal, user-friendly release notes, Linux x86_64 GitHub Actions workflows for binary applications, and autonomous verification and self-healing of CI/CD pipelines.
 
 ---
 
@@ -103,8 +103,16 @@ Before tagging or creating a release:
    - **Rust (Preferred — Zero/Low Local CPU)**: Ensure `.github/workflows/` runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --all-targets`. Use `rbuild --clippy` / `rbuild --test` (or GitHub Actions CI) instead of heavy local `cargo test` / `cargo build --release` runs. Only run lightweight local `cargo fmt --check` or targeted checks when remote runners are unavailable.
    - **System Binary Updates**: When updating the binary on the local machine after a release, download the pre-built binary from GitHub Releases (e.g. `gh release download` or `install.sh`) instead of compiling `--release` locally.
    - **Python**: `uv run pytest && uv run ruff check && uv run ruff format --check && uv run mypy .`
-2. **Bump Semantic Version**:
-   - Update `Cargo.toml`, `pyproject.toml`, or `package.json` to target version `vX.Y.Z`.
+2. **Sync Docs & Semantic Index (Mandatory Before Tagging)**:
+   - Run `karakuri digest .` (or update `CODEBASE.md`) if source files, modules, or signatures changed.
+   - Update `README.md` (features, CLI commands, flags, install, showcase) and any other affected `.md` docs (`SKILL.md`, `DESIGN.md`) so the released docs match the new version.
+3. **Bump Semantic Version (`vX.Y.Z`, max 2-digit patch)**:
+   - Choose the bump based on change scope:
+     - **Patch (`Z + 1`)**: Bug fixes, small tweaks, or docs (`v0.0.10` -> `v0.0.11`).
+     - **Minor (`Y + 1, Z = 0`)**: New features or meaningful additions (`v0.0.10` -> `v0.1.0`).
+     - **Major (`X + 1, Y = 0, Z = 0`)**: Breaking changes or major milestones (`v0.9.5` -> `v1.0.0`).
+   - **2-Digit Patch Cap (`Z <= 99`)**: Never create 3-digit patch versions (no `v0.1.102` or `v0.0.100`). When `Z` reaches `99`, roll over to the next minor version (`v0.1.99` -> `v0.2.0`).
+   - Update `Cargo.toml`, `pyproject.toml`, or `package.json` to the target version.
 3. **Commit Manifest Changes**:
    ```bash
    git add Cargo.toml Cargo.lock  # or pyproject.toml / uv.lock
@@ -113,36 +121,33 @@ Before tagging or creating a release:
 
 ---
 
-## 4. Aesthetic Release Note Template (Mandatory)
+## 4. Minimal Release Note Template (Mandatory)
 
-Every release must have a rich, beautifully structured description matching this format:
+Every release must have a clean, minimal, user-friendly description (1 short line per item, no internal jargon or ASCII diagrams):
 
-```markdown
-# 🌸 <Project Name> vX.Y.Z ✨
+````markdown
+# <Project Name> vX.Y.Z
 
-<One-sentence punchy summary highlighting the theme or milestone of this release>
+<One short sentence summarizing what this release brings.>
 
-### 🌟 Key Highlights (or 🌸 What's New in vX.Y.Z)
+### What's New
 
-- **• <Icon> <Feature / Fix Name>**: <Clear, concrete explanation of what changed and its user impact>.
-- **• <Icon> <Feature / Fix Name>**: <Clear, concrete explanation of what changed and its user impact>.
-- **• <Icon> <Feature / Fix Name>**: <Clear, concrete explanation of what changed and its user impact>.
-- **• ✒️ Strict Codebase Quality**: <Mention code quality achievements: 100% tests passing, zero warnings, clean architecture>.
+- **<Short Title>**: <One short, plain-language sentence on what changed for the user.>
+- **<Short Title>**: <One short, plain-language sentence on what changed for the user.>
 
-### 🚀 Direct Download & Run
+### Install
 
 ```bash
-<One-line curl installer, cargo install, or package manager command>
-```
+# Fresh install (always include the real installer, never only an update command)
+curl -fsSL https://raw.githubusercontent.com/<owner>/<repo>/main/install.sh | bash
 ```
 
-### Example Icons to Use:
-- `✨` / `🌟` : Major new features
-- `⚡` / `🚀` : Performance boosts, cloud offloading
-- `📦` : Standalone binaries, asset bundling
-- `🤫` / `🛡️` : Silent clutter-free logging, security, safety
-- `🌸` / `🎨` : UI/TUI polish, aesthetics, styling
-- `🐛` / `🔧` : Bug fixes, stability patches
+If the tool also has a built-in self-updater, list it clearly after or under `# Update existing install`:
+
+```bash
+<tool> update
+```
+````
 
 ---
 
@@ -163,7 +168,7 @@ NOTES_EOF
 
 # 4. Create the official GitHub release
 gh release create vX.Y.Z \
-  --title "🌸 <Project Name> vX.Y.Z ✨" \
+  --title "<Project Name> vX.Y.Z" \
   --notes-file /tmp/release_notes.md
 
 rm -f /tmp/release_notes.md
@@ -206,8 +211,8 @@ If any workflow fails (`conclusion: failure`):
    - GitHub Actions permission issues (`contents: write`).
 3. **Fix Immediately**:
    Apply code or workflow fixes directly in the workspace.
-4. **Verify Locally**:
-   Run tests and lints locally (`cargo test`, `cargo clippy`, `cargo fmt`).
+4. **Re-run Gates & Live Check**:
+   Run tests and lints locally (`cargo test`, `cargo clippy`, `cargo fmt`) as quality gates, then exercise the built binary/UI on the affected path to verify the fix live.
 5. **Update Release Tag & Re-Push**:
    ```bash
    git add -A
@@ -225,8 +230,7 @@ Confirm that release artifacts are physically attached to the release:
 gh release view vX.Y.Z
 ```
 Verify:
-- Pre-compiled binaries/archives exist (e.g. `.tar.gz`, `.zip`, `.whl`).
-- Cross-platform targets are present (`x86_64` and `aarch64`).
+- Pre-compiled Linux `x86_64` archive and `.sha256` checksum exist (or wheel/zip for other ecosystems).
 
 ---
 

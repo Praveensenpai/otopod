@@ -1,5 +1,18 @@
 # Project Rules & Guidelines
 
+## 0. Before Starting Work (Mandatory Sequence)
+Before planning, coding, or making any changes to this project, **always** run the following five steps in order. This ensures rules, skills, and the CODEBASE.md semantic index are current:
+
+1. **`karakuri update`**: Update the karakuri binary and embedded rules/skills.
+2. **`karakuri ensure .`**: Install or refresh the generic guardrails and stack-matching skills (Rust, Python, Mobile, Shell) for this project.
+3. **`karakuri install -g -r -y && karakuri install -p -r -y`**: Refresh global and local rule files (`AGENTS.md`, `GEMINI.md`, `.agents/rules/`) without pulling in optional skills.
+4. **`karakuri digest .`**: Generate/update the main `CODEBASE.md` semantic index (module listings, functions, types, build/test/lint commands).
+5. **`karakuri audit .`**: Audit the codebase against clean-code rules and documentation standards.
+
+> **Single-command equivalent**: `karakuri full` (or `karakuri full --yes` to skip confirmation). Runs all 5 steps in order, re-executes the new binary after Step 1 if updated, and stops immediately on failure.
+
+---
+
 ## 1. Explicit Approval Protocol (Mandatory)
 Never edit any code files or execute destructive modifications without first explaining:
 1. **WHY**: The specific rationale and root cause for the proposed change.
@@ -12,14 +25,15 @@ Never edit any code files or execute destructive modifications without first exp
 - **Autonomous Task Execution & Error Self-Healing (Zero Permission-Seeking)**:
   Once the user approves a task or fix, the agent has full authorization to carry it through to completion. If the agent's changes introduce compiler errors, clippy warnings, test failures, or secondary bugs during implementation, the agent MUST NOT stop and ask for permission to fix them. NEVER ask "I made a mistake / there's another error, should I fix it?"—own the error and resolve it autonomously in a closed loop until the task is complete and verified green.
 - **Mandatory Active Verification & Proof Protocol (Zero Assumption)**:
-  Never assume code works without active verification. Unit tests (`test.ts`, `test.py`, `test.rs`, `pytest`, `cargo test`) alone are NOT enough—they test isolated logic in vitro and do not prove live runtime behavior. Before declaring any coding task, bug fix, or refactor complete, the agent MUST actively execute the 3-phase verification cycle (`skills/build-tooling/systematic-code-verification/`): static validation/compilation, test suite execution, and live runtime smoke testing of the real binary/script/CLI. The agent MUST display the verbatim terminal commands and actual output/exit codes proving what was verified. Never say "it should work", never make unproven assertions, and never ask the user to test what the agent can execute itself.
+  Never assume code works without active verification. Static checks (`cargo fmt`, `cargo check`, `cargo clippy`, lint, typecheck, build), automated tests (`cargo test`, `test.rs`, `pytest`), and index/doc commands (`karakuri digest .`, `karakuri audit .`) are quality gates, NOT verification. Verification means actually using the built app/binary/UI with real inputs and exercising the changed behavior: if UI changed, launch and inspect/interact with the UI (screenshots/DOM/PTY/device); if functionality changed, run the real binary/CLI/API flow and inspect output, exit codes, and side effects; if fixing a bug, reproduce before and confirm after. Follow `skills/build-tooling/systematic-code-verification/`. In the completion message, list quality gates separately from live verification evidence (exact commands/steps and observed output/screenshots). If live verification is impossible, report `NOT VERIFIED` with the blocker and do not claim completion. Never say "it should work", never make unproven assertions, and never ask the user to test what the agent can execute itself.
 - **Autonomous Release & CI/CD Self-Healing (Zero Permission-Seeking)**:
   Once a release is initiated or approved, the agent is 100% responsible for delivering a verified green pipeline. If GitHub Actions, compilation, or release workflows fail due to an error introduced during release/build, the agent MUST autonomously diagnose (`gh run view --log-failed`), fix the error, re-test, re-tag/re-push, and monitor until green.
 - **Latest Rules & Skills First (Mandatory Project Entry)**:
-  Before planning or editing code in any project, always update rules and skills to the latest versions first:
-  1. Run `karakuri update` to update the `karakuri` binary and embedded rules/skills.
-  2. Run `karakuri ensure .` to install or refresh the generic guardrails and stack-matching skills (Rust, Python, Mobile, Shell) in the project; never hand-copy skills between projects.
-  3. Run `karakuri install -g -r -y` (and `karakuri install -p -r -y` if the project has local `AGENTS.md`/`GEMINI.md` rules) so stale rule files are replaced with the latest standards.
+  Follow Section 0 (`karakuri full --yes`, or run steps 1 to 3 manually) before planning or editing code; never hand-copy skills between projects.
+- **Mandatory Doc & Index Sync (Before Completion, Commit, or Release)**:
+  Never finish a task, commit, or tag a release with stale documentation. Whenever code, commands, flags, features, config, or workflows change:
+  1. Run `karakuri digest .` (or update `CODEBASE.md` manually for non-Rust stacks) so modules, types, and signatures match.
+  2. Update `README.md` (features, usage, install, screenshots/showcase) and any other affected `.md` files (`SKILL.md`, `DESIGN.md`, changelog/docs).
 
 ---
 
@@ -29,15 +43,15 @@ Agents MUST strictly consult and activate the appropriate skills before planning
 ### 2.1 Universal Standards (Mandatory for ALL Tasks & Stacks)
 These skills and rules apply unconditionally to every interaction, task, and repository:
 - **Systematic Code Verification** (`skills/build-tooling/systematic-code-verification/`):
-  - **Zero Assumptions**: Code is presumed broken until proven working via active command execution. Unit tests (`test.ts/py/rs`, `pytest`, `cargo test`) alone are never enough.
-  - **3-Phase Verification**: Mandatory static check (compile/lint/typecheck) -> automated tests (unit/integration) -> mandatory live runtime smoke test (CLI/executable with real inputs).
-  - **Evidence-Based Proof**: Present literal terminal command output and exit codes showing what was verified before declaring task completion.
+  - **Gates vs Verification**: `cargo fmt/check/clippy`, `cargo test`/`test.rs`, `karakuri digest .`, and `karakuri audit .` are quality gates, never verification.
+  - **Real Verification**: Actually run the built app/binary/UI and exercise the changed surface. UI changes require launching and inspecting/interacting with the UI; functionality changes require real binary/CLI/API execution; bug fixes require before/after reproduction.
+  - **Evidence-Based Proof**: Separate quality gates from live verification; present actual commands/interactions and observed output, exit codes, screenshots, or side effects.
 - **AI Codebase Index** (`skills/build-tooling/codebase-digest/`):
   - **Living Semantic Index**: Mandatory AI-first `CODEBASE.md` maintained in the root of the project with zero fluff, dense symbol skeletons, and module dependencies.
-  - **Iterative Auto-Update**: At the end of every turn/iteration involving file additions, deletions, renames, or signature modifications, `CODEBASE.md` must be updated before finishing the task.
+  - **Iterative Auto-Update**: Run `karakuri digest .` (or update `CODEBASE.md`) alongside `README.md` and affected `.md` docs at the end of every iteration where code, CLI commands, flags, or files change.
 - **Writing & Prose** (`skills/writing/unslop/`):
   - **AI Tell Removal**: Strip all AI vocabulary (delve, crucial, fostering, pivotal, vibrant, tapestry, testament, underscore, etc.), sycophantic phrases, em-dash overuse, boldface overuse, and filler phrases from every response, comment, commit message, and doc.
-  - **Karakuri Emoji Exception**: Emojis are allowed in README headings and feature bullet lists (required by `aesthetic-readme-craft`). Remove emojis from code comments, commit messages, and inline prose only.
+  - **Zero Decorative Emojis**: Remove emojis from READMEs, code comments, commit messages, and inline prose. Use crisp SVG icons and Shields.io icon buttons in READMEs instead.
   - **Direct Communication**: No "I hope this helps!", "Of course!", "Great question!", or hedging chains. Respond directly.
 - **Mobile Notifications & Approvals** (`skills/ai-agents/tayori/`):
   - **Mandatory Interactive Approval**: When requesting human approval via Tayori, strictly run `tayori ask -i "<question>"`. Fire-and-forget `tayori ask` without `-i` is strictly prohibited because it exits immediately without waiting for human confirmation.
@@ -45,11 +59,11 @@ These skills and rules apply unconditionally to every interaction, task, and rep
 - **Releases & Versioning** (`skills/build-tooling/git-release-craft/`):
   - **Mandatory Binary Release Trigger**: For any project producing compiled binaries or compile-time embedded assets (e.g. Rust, Go, C/C++), modifying code, dependencies, or embedded assets automatically mandates the complete release lifecycle (version bump, tag, release notes, publish, CI verification). Never stop at `git push` or leave binary users with stale distributions.
   - **Release Workflow & CI Checks**: Mandatory Linux x86_64 GitHub Actions release workflow (`.github/workflows/release.yml`) for all compiled binary projects (`x86_64-unknown-linux-gnu`). On Rust projects, verify `.github/workflows/` runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --all-targets`; add them if missing.
-  - **Release Notes**: Aesthetic highlight format with icons and direct install commands.
+  - **Release Notes**: Minimal, plain-language highlights with direct install commands (zero decorative emojis).
   - **Autonomous Workflow Verification**: Actively track GitHub Actions CI/Release runs until green before declaring release complete. Autonomously diagnose and fix any pipeline failures in a closed self-healing loop without asking permission.
 - **Documentation & README Craft** (`skills/build-tooling/aesthetic-readme-craft/`):
-  - **Visual Identity**: Thematic emoji + title, bold value proposition, cohesive Shields.io badges (flat-square/for-the-badge).
-  - **Show, Don't Just Tell**: Mandatory visual diagram (ASCII box flow or Mermaid chart), `🪄 One-Liner Magic` installer, and emoji-categorized feature matrix.
+  - **Icons & Buttons**: Crisp SVG icons + title, 1–2 sentence plain summary, and clickable Shields.io icon/image buttons instead of plain links or Unicode emojis.
+  - **Minimal & Non-Dev-Friendly**: Clean, user-facing copy, clickable Download/Install buttons, 1-liner installer, and short plain-language feature list (no ASCII/Mermaid architecture diagrams or internal jargon).
 - **Repository Management** (`skills/build-tooling/git-repo-craft/`):
   - **Descriptions**: Minimal yet meaningful (<90 chars), zero filler words, no redundant repo name prefix.
   - **Topics & Verification**: Mandatory 4–8 curated kebab-case topics across domain, language, purpose, and ecosystem, verified via `gh repo view`.
@@ -82,9 +96,14 @@ Before writing, modifying, or refactoring code in any specific language or frame
   - Use `karakuri digest .` to synchronize `CODEBASE.md`.
   - Use `karakuri sync` to ensure cross-agent skill parity.
 - **Telegram Bot Management** (`skills/ai-agents/kuroko/`):
-  - Declarative bot fleets, commands, bios, and BotFather sync via `kuroko`.
+  - Declarative bot fleets, commands, bios, BotFather sync, and channels/groups (`create`/`list`/`delete`/`promote`/`demote`/`add`/`remove`) via `kuroko`.
+- **Telegram Bot Development** (`skills/ai-agents/telegram-bot/`):
+  - Prefer Rust (`teloxide`/`grammers`) or Go (`telebot`/`gotd`) over Python; use MTProto for large files (>20 MB download / >50 MB upload), HTML/MarkdownV2 escaping, and `kuroko` command sync.
 - **CLI Tool Development** (`skills/build-tooling/cli-builder/`):
   - Non-interactive commands, stable `--help` and `--json` contracts, idempotent operations, `--dry-run` previews, POSIX exit codes.
+- **App & Web UI Design System** (`skills/web-dev/opendesignmd/`):
+  - **Ask & Pin Before Building UI**: Before creating or editing any app or web UI, check for `./DESIGN.md` or `./.agents/skills/app-design/SKILL.md`. If missing, fetch `https://opendesignmd.com/api/designs.json`, recommend matching styles and ask the user to choose, then pin `https://opendesignmd.com/designs/<slug>/DESIGN.md` to `./DESIGN.md` and `./.agents/skills/app-design/SKILL.md`.
+  - **Zero Hallucination**: Follow only the pinned tokens (colors, fonts, spacing, radii, components) across all screens and future changes.
 - **Frontend & Web UI Design** (`skills/web-dev/frontend-design/` & `skills/web-dev/web-design-guidelines/`):
   - Opinionated visual identity, bespoke color/typography tokens, zero generic AI-slop templates, WCAG 2.2 accessibility, responsive layouts.
 - **Terminal User Interface (TUI) Design** (`skills/tui-dev/tui-design/`):

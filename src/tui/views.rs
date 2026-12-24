@@ -91,12 +91,18 @@ fn build_video_list_item(app: &App, display_idx: usize, real_idx: usize) -> List
     let (checkbox, check_style) = resolve_checkbox(is_avail, is_checked, row_style);
     let badge_style = resolve_badge_style(sub_state, row_style);
 
-    let spans = vec![
+    let mut spans = vec![
         Span::styled(prefix, row_style),
         Span::styled(checkbox, check_style),
         Span::styled(format!("{} ", sub_state.badge()), badge_style),
-        Span::styled(app.displays[real_idx].clone(), row_style),
     ];
+    if app.cached_flags.get(real_idx).copied().unwrap_or(false) {
+        spans.push(Span::styled(
+            "[DONE] ",
+            row_style.fg(COLOR_MUTED).add_modifier(Modifier::BOLD),
+        ));
+    }
+    spans.push(Span::styled(app.displays[real_idx].clone(), row_style));
     ListItem::new(Line::from(spans)).style(row_style)
 }
 
@@ -166,6 +172,7 @@ fn build_video_details(app: &App) -> Vec<Line<'static>> {
         .map(|m| format!("{:.1} MB", m.len() as f64 / 1_048_576.0))
         .unwrap_or_else(|_| "Unknown".into());
 
+    let is_cached = app.cached_flags.get(real_idx).copied().unwrap_or(false);
     let mut lines = vec![
         labeled_line("File: ", Span::raw(file_name), COLOR_ACCENT),
         labeled_line("Size: ", Span::raw(size_str), COLOR_ACCENT),
@@ -175,6 +182,7 @@ fn build_video_details(app: &App) -> Vec<Line<'static>> {
             COLOR_HIGHLIGHT,
         ),
         subtitle_detail_line(&app.subtitles[real_idx]),
+        cache_detail_line(is_cached, app.force),
         Line::from(vec![
             Span::styled("Path: ", Style::default().fg(COLOR_MUTED)),
             Span::styled(path.display().to_string(), Style::default().fg(COLOR_MUTED)),
@@ -183,6 +191,21 @@ fn build_video_details(app: &App) -> Vec<Line<'static>> {
 
     append_queue_summary(app, &mut lines);
     lines
+}
+
+fn cache_detail_line(is_cached: bool, force: bool) -> Line<'static> {
+    let span = match (is_cached, force) {
+        (true, true) => Span::styled(
+            "Cached — will re-condense (--force)",
+            Style::default().fg(COLOR_WARNING),
+        ),
+        (true, false) => Span::styled(
+            "Cached — verified .opus exists (will skip)",
+            Style::default().fg(COLOR_SUCCESS),
+        ),
+        (false, _) => Span::styled("Not cached yet", Style::default().fg(COLOR_MUTED)),
+    };
+    labeled_line("Cache: ", span, COLOR_ACCENT)
 }
 
 fn subtitle_detail_line(sub_state: &SubtitleAvailability) -> Line<'static> {

@@ -1,4 +1,5 @@
-use crate::infra::condenser::CondenseOutcome;
+use crate::infra::cache::CacheManifest;
+use crate::infra::condenser::{condense_settings, expected_output_path, CondenseOutcome};
 use crate::infra::subtitles::{detect_initial_availability, SubtitleAvailability};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::widgets::ListState;
@@ -16,6 +17,7 @@ pub struct CondenseTarget {
     pub video_path: PathBuf,
     pub display: String,
     pub explicit_sub: Option<PathBuf>,
+    pub force: bool,
 }
 
 pub enum AppAction {
@@ -33,8 +35,10 @@ pub struct App {
     pub videos: Vec<PathBuf>,
     pub displays: Vec<String>,
     pub subtitles: Vec<SubtitleAvailability>,
+    pub cached_flags: Vec<bool>,
     pub selected_flags: Vec<bool>,
     pub hide_unavailable: bool,
+    pub force: bool,
     pub video_filter: String,
     pub filtered_indices: Vec<usize>,
     pub cursor_idx: usize,
@@ -59,8 +63,10 @@ impl App {
             videos,
             displays,
             subtitles,
+            cached_flags: vec![false; count],
             selected_flags: vec![false; count],
             hide_unavailable: false,
+            force: false,
             video_filter: String::new(),
             filtered_indices: (0..count).collect(),
             cursor_idx: 0,
@@ -74,8 +80,23 @@ impl App {
             spinner_tick: 0,
             should_quit: false,
         };
+        app.refresh_cached_flags();
         app.filter_videos();
         app
+    }
+
+    /// Re-checks the XDG cache manifest for existing valid `.opus` outputs.
+    pub fn refresh_cached_flags(&mut self) {
+        let manifest = CacheManifest::load();
+        let settings = condense_settings();
+        self.cached_flags = self
+            .videos
+            .iter()
+            .map(|v| {
+                let out = expected_output_path(v, &self.output_dir);
+                manifest.is_cached_output_valid(v, &out, &settings)
+            })
+            .collect();
     }
 
     /// Recomputes `filtered_indices` from the query and `hide_unavailable` toggle.
@@ -193,10 +214,14 @@ impl App {
             .filtered_indices
             .iter()
             .copied()
-            .filter(|&i| self.subtitles[i].is_available())
+            .filter(|&i| self.subtitles[i].is_available() && (self.force || !self.cached_flags[i]))
             .collect();
         if selectable.is_empty() {
-            self.status_notice = Some("No videos with subtitles in current view".to_string());
+            self.status_notice = Some(if self.available_count() > 0 {
+                "All visible videos cached (Ctrl+F to force)".to_string()
+            } else {
+                "No videos with subtitles in current view".to_string()
+            });
             return;
         }
         let all_selected = selectable.iter().all(|&i| self.selected_flags[i]);
@@ -233,6 +258,7 @@ impl App {
                     video_path: self.videos[i].clone(),
                     display: self.displays[i].clone(),
                     explicit_sub,
+                    force: self.force,
                 }
             })
             .collect();
@@ -250,6 +276,7 @@ impl App {
             KeyCode::Char('p') if ctrl => self.move_cursor(-1),
             KeyCode::Char('n') if ctrl => self.move_cursor(1),
             KeyCode::Char('a') if ctrl => self.toggle_select_all_visible(),
+            KeyCode::Char('f') if ctrl => self.toggle_force(),
             KeyCode::Char('u') if ctrl => {
                 self.video_filter.clear();
                 self.filter_videos();
@@ -283,6 +310,15 @@ impl App {
         None
     }
 
+    fn toggle_force(&mut self) {
+        self.force = !self.force;
+        self.status_notice = Some(if self.force {
+            "Force re-condense ON (cache bypassed)".to_string()
+        } else {
+            "Force re-condense OFF (cached videos skipped)".to_string()
+        });
+    }
+
     fn handle_completed_key(&mut self, key: KeyEvent) -> Option<AppAction> {
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => self.should_quit = true,
@@ -291,6 +327,7 @@ impl App {
                 self.condense_queue.clear();
                 self.outcomes.clear();
                 self.status_notice = None;
+                self.refresh_cached_flags();
                 self.step = AppStep::SelectVideos;
             }
             _ => {}
@@ -300,73 +337,5 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn mock_key(code: KeyCode) -> KeyEvent {
-        KeyEvent::new(code, KeyModifiers::NONE)
-    }
-
-    fn mock_ctrl(c: char) -> KeyEvent {
-        KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
-    }
-
-    fn sample_app() -> App {
-        let videos = vec![
-            PathBuf::from("/anime/E01.mkv"),
-            PathBuf::from("/anime/E02.mkv"),
-            PathBuf::from("/anime/E03.mkv"),
-        ];
-        let displays = vec!["E01.mkv".into(), "E02.mkv".into(), "E03.mkv".into()];
-        let mut app = App::new(videos, displays, PathBuf::from("/out"));
-        app.subtitles = vec![
-            SubtitleAvailability::External(PathBuf::from("/anime/E01.ja.srt")),
-            SubtitleAvailability::Unavailable,
-            SubtitleAvailability::Embedded(Some("jpn / ass".into())),
-        ];
-        app.filter_videos();
-        app
-    }
-
-    #[test]
-    fn test_cannot_select_unavailable_video_and_multi_select_skips_it() {
-        let mut app = sample_app();
-
-        // Toggle E01 (available)
-        app.handle_key(mock_key(KeyCode::Char(' ')));
-        assert_eq!(app.selected_flags, vec![true, false, false]);
-
-        // Move to E02 (unavailable) -> Space refuses selection
-        app.handle_key(mock_key(KeyCode::Down));
-        app.handle_key(mock_key(KeyCode::Char(' ')));
-        assert_eq!(app.selected_flags, vec![true, false, false]);
-        assert!(app.status_notice.is_some());
-
-        // Enter on E02 when nothing selected should refuse too
-        app.selected_flags[0] = false;
-        let action = app.handle_key(mock_key(KeyCode::Enter));
-        assert!(action.is_none());
-        assert_eq!(app.step, AppStep::SelectVideos);
-
-        // Ctrl+A selects only available videos (E01 & E03), skipping E02
-        app.handle_key(mock_ctrl('a'));
-        assert_eq!(app.selected_flags, vec![true, false, true]);
-
-        let action = app.handle_key(mock_key(KeyCode::Enter));
-        assert!(matches!(action, Some(AppAction::StartCondense(ref t)) if t.len() == 2));
-        assert_eq!(app.step, AppStep::Condensing);
-    }
-
-    #[test]
-    fn test_filter_and_hide_unavailable_toggle() {
-        let mut app = sample_app();
-        assert_eq!(app.filtered_indices, vec![0, 1, 2]);
-
-        app.handle_key(mock_key(KeyCode::Tab));
-        assert!(app.hide_unavailable);
-        assert_eq!(app.filtered_indices, vec![0, 2]);
-
-        app.handle_key(mock_key(KeyCode::Char('3')));
-        assert_eq!(app.filtered_indices, vec![2]);
-    }
-}
+#[path = "app_tests.rs"]
+mod tests;

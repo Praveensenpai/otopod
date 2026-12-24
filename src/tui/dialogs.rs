@@ -107,9 +107,9 @@ pub fn render_completed(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let popup_area = centered_rect(78, 70, area);
     frame.render_widget(Clear, popup_area);
 
-    let (ok_count, err_count, total_condensed, total_source) = summarize_outcomes(app);
+    let (ok_count, skip_count, err_count, total_condensed, total_source) = summarize_outcomes(app);
     let mut lines = vec![
-        summary_banner_line(ok_count, err_count),
+        summary_banner_line(ok_count, skip_count, err_count),
         Line::from(""),
         Line::from(vec![
             Span::styled(
@@ -154,8 +154,9 @@ pub fn render_completed(frame: &mut Frame<'_>, area: Rect, app: &App) {
     );
 }
 
-fn summarize_outcomes(app: &App) -> (usize, usize, f64, f64) {
+fn summarize_outcomes(app: &App) -> (usize, usize, usize, f64, f64) {
     let mut ok_count = 0usize;
+    let mut skip_count = 0usize;
     let mut err_count = 0usize;
     let mut condensed = 0.0_f64;
     let mut source = 0.0_f64;
@@ -165,29 +166,43 @@ fn summarize_outcomes(app: &App) -> (usize, usize, f64, f64) {
             err_count += 1;
             continue;
         };
-        ok_count += 1;
+        if out.skipped {
+            skip_count += 1;
+        } else {
+            ok_count += 1;
+        }
         condensed += out.condensed_secs;
         source += out.total_secs.unwrap_or(0.0);
     }
-    (ok_count, err_count, condensed, source)
+    (ok_count, skip_count, err_count, condensed, source)
 }
 
-fn summary_banner_line(ok_count: usize, err_count: usize) -> Line<'static> {
-    if err_count == 0 {
-        Line::from(Span::styled(
-            format!("  ✓ Condensed {} episode(s) successfully!", ok_count),
-            Style::default()
-                .fg(COLOR_SUCCESS)
-                .add_modifier(Modifier::BOLD),
-        ))
-    } else {
-        Line::from(Span::styled(
-            format!("  ⚠ Finished: {} condensed, {} failed", ok_count, err_count),
+fn summary_banner_line(ok_count: usize, skip_count: usize, err_count: usize) -> Line<'static> {
+    if err_count > 0 {
+        return Line::from(Span::styled(
+            format!(
+                "  ⚠ Finished: {} condensed, {} skipped, {} failed",
+                ok_count, skip_count, err_count
+            ),
             Style::default()
                 .fg(COLOR_WARNING)
                 .add_modifier(Modifier::BOLD),
-        ))
+        ));
     }
+    let msg = if skip_count > 0 {
+        format!(
+            "  ✓ Done: {} condensed, {} skipped (cached)",
+            ok_count, skip_count
+        )
+    } else {
+        format!("  ✓ Condensed {} episode(s) successfully!", ok_count)
+    };
+    Line::from(Span::styled(
+        msg,
+        Style::default()
+            .fg(COLOR_SUCCESS)
+            .add_modifier(Modifier::BOLD),
+    ))
 }
 
 fn retention_summary_line(condensed: f64, source: f64) -> Line<'static> {
@@ -228,13 +243,25 @@ fn format_outcome_line(
                 .filter(|&d| d > 0.0)
                 .map(|d| format!(", {:.1}%", (out.condensed_secs / d) * 100.0))
                 .unwrap_or_default();
+            let (marker, marker_color, suffix) = if out.skipped {
+                ("  • ", COLOR_ACCENT, "cached, skipped")
+            } else {
+                ("  ✓ ", COLOR_SUCCESS, "")
+            };
+            let detail = if suffix.is_empty() {
+                format!("  ({}{})", format_duration(out.condensed_secs), pct)
+            } else {
+                format!(
+                    "  ({}{}, {})",
+                    format_duration(out.condensed_secs),
+                    pct,
+                    suffix
+                )
+            };
             Line::from(vec![
-                Span::styled("  ✓ ", Style::default().fg(COLOR_SUCCESS)),
+                Span::styled(marker, Style::default().fg(marker_color)),
                 Span::styled(name, Style::default().fg(COLOR_TEXT)),
-                Span::styled(
-                    format!("  ({}{})", format_duration(out.condensed_secs), pct),
-                    Style::default().fg(COLOR_MUTED),
-                ),
+                Span::styled(detail, Style::default().fg(COLOR_MUTED)),
             ])
         }
         Err((name, err)) => Line::from(vec![

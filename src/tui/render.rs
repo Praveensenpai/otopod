@@ -93,14 +93,21 @@ fn step_order(step: AppStep) -> usize {
     }
 }
 
+fn select_footer_text(app: &App) -> String {
+    let hide = if app.hide_unavailable { "ON" } else { "OFF" };
+    let force = if app.force { "ON" } else { "OFF" };
+    format!(
+        "[↑/↓] Move • [Space] Toggle • [Ctrl+A] All • [Ctrl+F] Force: {} • [Tab] Hide No-Sub: {} • [Enter] Condense • [Esc] Quit",
+        force, hide
+    )
+}
+
 fn render_footer(frame: &mut Frame<'_>, area: Rect, app: &App) {
+    let owned_help;
     let help_text = match app.step {
         AppStep::SelectVideos => {
-            if app.hide_unavailable {
-                "[↑/↓] Move • [Space] Toggle • [Ctrl+A] All • [Tab] Hide No-Sub: ON • [Enter] Condense • [Esc] Quit"
-            } else {
-                "[↑/↓] Move • [Space] Toggle • [Ctrl+A] All • [Tab] Hide No-Sub: OFF • [Enter] Condense • [Esc] Quit"
-            }
+            owned_help = select_footer_text(app);
+            owned_help.as_str()
         }
         AppStep::Condensing => "Condensing selected dialogue segments with FFmpeg (Opus 64k)...",
         AppStep::Completed => "[Enter / b] Select More  •  [q / Esc] Exit",
@@ -155,6 +162,7 @@ mod tests {
             SubtitleAvailability::Unavailable,
         ];
         app.selected_flags[0] = true;
+        app.cached_flags[0] = true;
         app.filter_videos();
 
         let backend = TestBackend::new(110, 26);
@@ -164,8 +172,10 @@ mod tests {
 
         assert!(screen.contains("[✓]"));
         assert!(screen.contains("[EXT]"));
+        assert!(screen.contains("[DONE]"));
         assert!(screen.contains("[×]"));
         assert!(screen.contains("[NO SUB]"));
+        assert!(screen.contains("Force: OFF"));
         assert!(screen.contains("K-ON! - E07.mkv"));
         assert!(screen.contains("K-ON! - E08.mkv"));
 

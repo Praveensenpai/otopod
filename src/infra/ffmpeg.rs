@@ -1,17 +1,10 @@
-use crate::domain::subtitle::{build_select_filter, parse_subtitle_str, SubtitleInterval};
+use crate::domain::subtitle::{build_select_filter, SubtitleInterval};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const EMBEDDED_SUB_MIN_BYTES: u64 = 50;
 const EMBEDDED_TRACK_MAPS: &[&str] = &["0:s:m:language:jpn", "0:s:m:language:ja", "0:s:0"];
-
-/// Reads and parses subtitle intervals from an SRT or ASS file on disk.
-pub fn parse_subtitle(sub_path: &Path) -> Result<Vec<SubtitleInterval>> {
-    let content = std::fs::read_to_string(sub_path)
-        .with_context(|| format!("Cannot read subtitle file: {}", sub_path.display()))?;
-    parse_subtitle_str(&content)
-}
 
 /// Runs a single-pass ffmpeg audio condense directly to the output `.opus` file.
 pub fn condense_audio(

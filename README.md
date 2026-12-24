@@ -37,6 +37,7 @@ Designed to pair directly with [**subsink**](https://github.com/Praveensenpai/su
 - 📊 **Retention Stats**: Reports condensed duration and percentage of original audio retained.
 - 🎨 **Minimalist Dark TUI**: Clean terminal UI with spinners, progress cards, and deep anime color palette.
 - 🗂️ **Configurable Output**: Change output directory anytime via `~/.config/otopod/config.toml` — auto-created on first run.
+- **Smart Condense Cache**: Records video fingerprint, subtitle hash, condense settings, and `.opus` output hash in `~/.cache/otopod/cache.json`. Already-condensed episodes display `[DONE]` and are skipped automatically; if the `.opus` file is moved, deleted, or modified (or the video/subtitle/settings change), `otopod` re-condenses it.
 
 ---
 
@@ -101,6 +102,13 @@ Pass the video file directly for instant condensing:
 ```bash
 otopod "Ore wo Suki nano wa Omae dake ka yo - 01.mkv"
 ```
+
+### Force Re-Condense
+Bypass the cache and overwrite existing `.opus` output:
+```bash
+otopod --force "Ore wo Suki nano wa Omae dake ka yo - 01.mkv"
+```
+In the interactive TUI, press `Ctrl+F` to toggle force mode (`Ctrl+A` skips `[DONE]` items unless force is ON).
 
 ---
 

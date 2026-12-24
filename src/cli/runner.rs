@@ -1,5 +1,5 @@
 use crate::domain::subtitle::format_duration;
-use crate::infra::condenser::{condense_video_with_phase, CondenseOutcome};
+use crate::infra::condenser::{condense_video_with_phase, CondenseOptions, CondenseOutcome};
 use crate::infra::{config::Config, ffmpeg, scanner};
 use crate::{tui, ui};
 use anyhow::Result;
@@ -11,19 +11,31 @@ use std::path::{Path, PathBuf};
 pub enum CliAction {
     ShowHelp,
     ShowVersion,
-    RunTui,
-    RunCli(Option<String>),
+    RunTui { force: bool },
+    RunCli { video: Option<String>, force: bool },
 }
 
 /// Parses raw CLI arguments into a structured action.
 pub fn parse_args(args: &[String]) -> CliAction {
-    match args {
-        [flag] if matches!(flag.as_str(), "-h" | "--help") => CliAction::ShowHelp,
-        [flag] if matches!(flag.as_str(), "-v" | "-V" | "--version") => CliAction::ShowVersion,
-        [flag] if flag == "--cli" => CliAction::RunCli(None),
-        [flag, path, ..] if flag == "--cli" => CliAction::RunCli(Some(path.clone())),
-        [path, ..] => CliAction::RunCli(Some(path.clone())),
-        [] => CliAction::RunTui,
+    let mut force = false;
+    let mut cli_mode = false;
+    let mut video: Option<String> = None;
+
+    for arg in args {
+        match arg.as_str() {
+            "-h" | "--help" => return CliAction::ShowHelp,
+            "-v" | "-V" | "--version" => return CliAction::ShowVersion,
+            "-f" | "--force" => force = true,
+            "--cli" => cli_mode = true,
+            value if video.is_none() => video = Some(value.to_string()),
+            _ => {}
+        }
+    }
+
+    if cli_mode || video.is_some() {
+        CliAction::RunCli { video, force }
+    } else {
+        CliAction::RunTui { force }
     }
 }
 
@@ -39,35 +51,33 @@ pub fn run() -> Result<()> {
             println!("otopod {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        CliAction::RunTui => run_tui_mode(),
-        CliAction::RunCli(arg) => run_cli_mode(arg.as_deref()),
+        CliAction::RunTui { force } => run_tui_mode(force),
+        CliAction::RunCli { video, force } => run_cli_mode(video.as_deref(), force),
     }
 }
 
-fn run_tui_mode() -> Result<()> {
+fn run_tui_mode(force: bool) -> Result<()> {
     let cfg = Config::load()?;
     let output_dir = cfg.resolved_output_dir();
     if !std::io::stdout().is_terminal() {
-        return run_cli_mode(None);
+        return run_cli_mode(None, force);
     }
 
     let catalog = scanner::discover_video_catalog();
     if catalog.files.is_empty() {
-        return run_cli_mode(None);
+        return run_cli_mode(None, force);
     }
 
-    tui::run_tui(catalog, output_dir)
+    tui::run_tui(catalog, output_dir, force)
 }
 
-fn run_cli_mode(video_arg: Option<&str>) -> Result<()> {
+fn run_cli_mode(video_arg: Option<&str>, force: bool) -> Result<()> {
     inquire::set_global_render_config(ui::custom_render_config());
     ui::print_banner();
 
     let cfg = Config::load()?;
-    ui::print_info(&format!(
-        "Output dir: {}",
-        cfg.resolved_output_dir().display()
-    ));
+    let output_dir = cfg.resolved_output_dir();
+    ui::print_info(&format!("Output dir: {}", output_dir.display()));
 
     ui::print_step(1, 3, "Select Raw Anime Video File");
     let video_path = scanner::select_video_file(video_arg)?;
@@ -80,12 +90,14 @@ fn run_cli_mode(video_arg: Option<&str>) -> Result<()> {
 
     ui::print_step(3, 3, "Condensing Audio (Single-Pass)");
     let spinner = ui::create_spinner("Condensing dialogue segments...");
-    let outcome = condense_video_with_phase(
-        &video_path,
-        Some(&sub_path),
-        &cfg.resolved_output_dir(),
-        |phase| spinner.set_message(phase.to_string()),
-    );
+    let options = CondenseOptions {
+        explicit_sub: Some(&sub_path),
+        output_dir: &output_dir,
+        force,
+    };
+    let outcome = condense_video_with_phase(&video_path, &options, |phase| {
+        spinner.set_message(phase.to_string())
+    });
     spinner.finish_and_clear();
 
     let outcome = outcome?;
@@ -95,7 +107,7 @@ fn run_cli_mode(video_arg: Option<&str>) -> Result<()> {
 
 fn print_help() {
     println!(
-        "otopod {}\n\nUsage: otopod [OPTION | VIDEO_FILE]\n\nOptions:\n  --cli              Run legacy line-prompt mode instead of TUI\n  -h, --help         Show this help message\n  -v, -V, --version  Show version",
+        "otopod {}\n\nUsage: otopod [OPTION | VIDEO_FILE]\n\nOptions:\n  --cli              Run legacy line-prompt mode instead of TUI\n  -f, --force        Re-condense even if a valid cached .opus exists\n  -h, --help         Show this help message\n  -v, -V, --version  Show version",
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -150,6 +162,17 @@ fn prompt_missing_subtitle(video_path: &Path) -> Result<Option<PathBuf>> {
 }
 
 fn report_completion(outcome: &CondenseOutcome) {
+    if outcome.skipped {
+        ui::print_info(&format!(
+            "Skipped (already condensed & verified): {}  ({})",
+            format_duration(outcome.condensed_secs),
+            outcome.output_path.display()
+        ));
+        ui::print_info("Use --force to re-condense this video.");
+        println!();
+        return;
+    }
+
     ui::print_success(&format!(
         "Parsed {} lines → merged into {} audio segments ({})",
         outcome.line_count, outcome.segment_count, outcome.subtitle_source
@@ -187,11 +210,31 @@ mod tests {
         assert_eq!(parse_args(&["--help".into()]), CliAction::ShowHelp);
         assert_eq!(parse_args(&["-v".into()]), CliAction::ShowVersion);
         assert_eq!(parse_args(&["--version".into()]), CliAction::ShowVersion);
-        assert_eq!(parse_args(&["--cli".into()]), CliAction::RunCli(None));
+        assert_eq!(
+            parse_args(&["--cli".into()]),
+            CliAction::RunCli {
+                video: None,
+                force: false
+            }
+        );
+        assert_eq!(
+            parse_args(&["--force".into(), "ep01.mkv".into()]),
+            CliAction::RunCli {
+                video: Some("ep01.mkv".into()),
+                force: true
+            }
+        );
+        assert_eq!(
+            parse_args(&["-f".into()]),
+            CliAction::RunTui { force: true }
+        );
         assert_eq!(
             parse_args(&["ep01.mkv".into()]),
-            CliAction::RunCli(Some("ep01.mkv".into()))
+            CliAction::RunCli {
+                video: Some("ep01.mkv".into()),
+                force: false
+            }
         );
-        assert_eq!(parse_args(&[]), CliAction::RunTui);
+        assert_eq!(parse_args(&[]), CliAction::RunTui { force: false });
     }
 }

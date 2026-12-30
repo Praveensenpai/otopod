@@ -168,7 +168,7 @@ Entrypoint ──> CLI/Parser ──> Domain Logic ──> Infra/IO
 ### `src/infra.rs` (Role: infra, Lines: 6)
 - **Responsibility**: Core infra logic in src/infra.rs
 
-### `src/main.rs` (Role: general, Lines: 11)
+### `src/main.rs` (Role: general, Lines: 30)
 - **Responsibility**: Core general logic in src/main.rs
 - **Imports**: use anyhow :: Result 
 

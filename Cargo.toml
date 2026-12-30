@@ -1,6 +1,6 @@
 [package]
 name = "otopod"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2021"
 description = "音Pod — Blazing-fast single-pass anime audio condenser for Japanese passive immersion"
 authors = ["Praveensenpai"]
@@ -12,6 +12,7 @@ name = "otopod"
 path = "src/main.rs"
 
 [dependencies]
+koushin = { git = "https://github.com/Praveensenpai/koushin.git", tag = "v0.1.0" }
 anyhow = "1"
 console = "0.15"
 crossterm = "0.28"

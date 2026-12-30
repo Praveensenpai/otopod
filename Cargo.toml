@@ -29,3 +29,15 @@ walkdir = "2"
 
 [dev-dependencies]
 tempfile = "3"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
+opt-level = "s"
+panic = "abort"
